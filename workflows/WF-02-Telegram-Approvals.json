@@ -1,0 +1,3952 @@
+{
+  "name": "WF-02 Telegram Approvals",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        9760,
+        12016
+      ],
+      "id": "2b2957d0-1b9a-49a8-8e94-29fcf43ff26c",
+      "name": "Telegram Trigger",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Button-only parser for Telegram inline keyboards\n// Expected callback_data formats:\n//  - start:<run_id>\n//  - skipall:<run_id>\n//  - approve:<token>\n//  - reject:<token>\n//  - skip:<token>\n//\n// Output: { action, token, comment, telegram{chat_id,...}, callback_query_id, raw_text, is_callback }\n\nconst input = $json || {};\nconst cq = input.callback_query || input.callbackQuery;\n\nif (!cq) {\n  // Buttons-only workflow: anything else is invalid\n  return [{\n    json: {\n      action: \"\",\n      token: \"\",\n      comment: \"\",\n      callback_query_id: \"\",\n      telegram: { chat_id: input.message?.chat?.id || null },\n      raw_text: \"\",\n      is_callback: false,\n    }\n  }];\n}\n\nconst data = String(cq.data || \"\").trim();\nconst [verbRaw, idRaw] = data.split(\":\");\nconst verb = String(verbRaw || \"\").toLowerCase();\nconst id = String(idRaw || \"\").trim();\n\nlet action = \"\";\nif (verb === \"start\") action = \"start\";\nif (verb === \"skipall\") action = \"skip_all\";\nif (verb === \"approve\") action = \"approved\";\nif (verb === \"reject\") action = \"rejected\";\nif (verb === \"skip\") action = \"skip\";\n\nconst from = cq.from || {};\nconst chatId = cq.message?.chat?.id;\n\nreturn [{\n  json: {\n    action,\n    token: id,\n    comment: \"\",\n    callback_query_id: cq.id || \"\",\n    telegram: {\n      chat_id: chatId,\n      username: from.username || \"\",\n      first_name: from.first_name || \"\",\n      last_name: from.last_name || \"\",\n      user_id: from.id || null,\n    },\n    raw_text: data,\n    is_callback: true,\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        9984,
+        12016
+      ],
+      "id": "0774a0e7-c9bc-454d-919f-34963d32f665",
+      "name": "Parse Command"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "39926719-2fed-407d-b736-ccff719a0df0",
+              "leftValue": "={{$json.is_callback}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        10208,
+        11824
+      ],
+      "id": "054b78d7-44ec-45bd-aa1e-71c47ef735c2",
+      "name": "If Callback Query"
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "queryId": "={{$json.callback_query_id}}",
+        "additionalFields": {
+          "text": "={{ $json.action === 'start' ? 'Starting…' : $json.action === 'skip_all' ? 'Skipping…' : 'OK' }}"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        10432,
+        11824
+      ],
+      "id": "00cf87af-65b0-48cb-9c0f-9771559e4825",
+      "name": "Answer Callback Query",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "92e41703-a9e8-47e7-b007-3d255ecdfacd",
+              "leftValue": "={{\n  !!$json.action\n  && ['start','skip_all','approved','rejected','skip'].includes($json.action)\n  && (\n    // Run-level actions must carry run_id like: run_2026-02-22_XXXXXX\n    (['start','skip_all'].includes($json.action) && typeof $json.token === 'string' && $json.token.startsWith('run_'))\n    ||\n    // Item-level actions must carry a decision token (yours are 12 chars A-Z/0-9)\n    (['approved','rejected','skip'].includes($json.action) && typeof $json.token === 'string' && /^[A-Z0-9]{10,}$/i.test($json.token))\n  )\n}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        10208,
+        12112
+      ],
+      "id": "5b3ca8e3-68e1-4126-8397-93d8e0b1851a",
+      "name": "If Valid Command",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Command\"].json.telegram.chat_id }}",
+        "text": "=Use the buttons on the message to continue. ",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        10432,
+        12208
+      ],
+      "id": "cb0f9c76-2cde-4ba8-9ebd-a1bde3e5892a",
+      "name": "Help / Invalid command",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c5ec2b06-e60d-43fa-91e2-4c444759ee49",
+              "leftValue": "={{ Number($json.telegram.chat_id) }}",
+              "rightValue": "__REPLACE_WITH_AUTHORIZED_TELEGRAM_CHAT_ID__",
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        10432,
+        12016
+      ],
+      "id": "d97657c4-8733-4c91-81e2-3de3b76ecd16",
+      "name": "If Authorized"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_GOOGLE_SHEET_ID__",
+          "mode": "list",
+          "cachedResultName": "Etsy_Synthetic_API_Data"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_SHEET_GID_DECISIONLOG__",
+          "mode": "list",
+          "cachedResultName": "DecisionLog"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "token",
+              "lookupValue": "={{$json.token}}"
+            }
+          ]
+        },
+        "options": {
+          "returnFirstMatch": true
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        10880,
+        12192
+      ],
+      "id": "f7476163-95ed-482d-9ec9-76854d93780c",
+      "name": "Lookup DecisionLog by token",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "__REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID__",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Command\"].json.telegram.chat_id }}",
+        "text": "🛑 Unauthorized ",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        10656,
+        12128
+      ],
+      "id": "f71ef376-e55b-49c0-846c-f74b6d5db0c0",
+      "name": "Send unauthorized",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "11b54e74-f911-4f12-a78b-461b070e6969",
+              "leftValue": "={{ $json.token }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        11104,
+        12192
+      ],
+      "id": "e6d008ef-d1a2-49d0-a086-ab16d7e26493",
+      "name": "If token found"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Command\"].json.telegram.chat_id }}",
+        "text": "=Token not found ❌. \nPlease request a new approval link.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        11328,
+        12384
+      ],
+      "id": "a2e04690-19ab-4bad-98a5-68c3ecf9be2e",
+      "name": "Token not found",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_GOOGLE_SHEET_ID__",
+          "mode": "list",
+          "cachedResultName": "Etsy_Synthetic_API_Data"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_SHEET_GID_DECISIONLOG__",
+          "mode": "list",
+          "cachedResultName": "DecisionLog"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "expired",
+            "approver": "system",
+            "approver_comment": "Token expired",
+            "expired_at": "={{$now.toISO()}}",
+            "row_number": "={{ $json.row_number }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "listing_id",
+              "displayName": "listing_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "current_price",
+              "displayName": "current_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "orders_7d",
+              "displayName": "orders_7d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "revenue_7d",
+              "displayName": "revenue_7d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "stock",
+              "displayName": "stock",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "currency_code",
+              "displayName": "currency_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "listing_url",
+              "displayName": "listing_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "approver",
+              "displayName": "approver",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approver_comment",
+              "displayName": "approver_comment",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "run_skipped",
+              "displayName": "run_skipped",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "skipped_by",
+              "displayName": "skipped_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "skipped_at",
+              "displayName": "skipped_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "approved_at",
+              "displayName": "approved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "rejected_at",
+              "displayName": "rejected_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "expired_at",
+              "displayName": "expired_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "orders_prev_7d",
+              "displayName": "orders_prev_7d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "orders_28d",
+              "displayName": "orders_28d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "revenue_28d",
+              "displayName": "revenue_28d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "days_cover",
+              "displayName": "days_cover",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "suggested_action",
+              "displayName": "suggested_action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "suggested_price",
+              "displayName": "suggested_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "price_change_pct",
+              "displayName": "price_change_pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "rule_hits",
+              "displayName": "rule_hits",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "clamps_applied",
+              "displayName": "clamps_applied",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "token",
+              "displayName": "token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "token_expires_at",
+              "displayName": "token_expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "is_changed",
+              "displayName": "is_changed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "reason_text",
+              "displayName": "reason_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "short_summary",
+              "displayName": "short_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_verdict",
+              "displayName": "llm_verdict",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_confidence",
+              "displayName": "llm_confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_rationale_text",
+              "displayName": "llm_rationale_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_risks_text",
+              "displayName": "llm_risks_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "deferred",
+              "displayName": "deferred",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "deferred_at",
+              "displayName": "deferred_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        11552,
+        12480
+      ],
+      "id": "19e008d1-4480-4f08-ab44-d992c85c4542",
+      "name": "Update Expired",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "__REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID__",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Command\"].json.telegram.chat_id }}",
+        "text": "=Token expired ⏳ \nPlease request a new pricing run.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        11776,
+        12480
+      ],
+      "id": "036c4e80-0985-4de0-8b5b-9ee9666b0726",
+      "name": "Token expired or invalid",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "e515b522-67e3-4ac1-ab00-25f1da8f0033",
+              "leftValue": "={{\n  $json.token_expires_at &&\n  !isNaN(new Date($json.token_expires_at)) &&\n  new Date() <= new Date($json.token_expires_at)\n}}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        11328,
+        12192
+      ],
+      "id": "a208658a-e002-4f22-bcc8-4a2e70b94b6e",
+      "name": "If Token not expired"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "462c4277-d004-408a-aa20-c4e534fd0977",
+              "leftValue": "={{$json.status}}",
+              "rightValue": "pending",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        11552,
+        12192
+      ],
+      "id": "01ae4e18-4de3-400a-8386-8d6bc134f31c",
+      "name": "If Pending"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Command\"].json.telegram.chat_id }}",
+        "text": "Token already processed",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        11776,
+        12288
+      ],
+      "id": "a1625e7b-2d75-42ee-865d-015a4ea7fc88",
+      "name": "Reply already processed",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $node[\"Parse Command\"].json.action }}",
+                    "rightValue": "approved",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "90345aee-4a15-461e-ad83-b5e6d6059338"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "approved"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "7c26227f-6209-4ba2-890e-550580c1200b",
+                    "leftValue": "={{ $node[\"Parse Command\"].json.action }}",
+                    "rightValue": "rejected",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "rejected"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "b164aa2d-2f73-4bf7-8dbe-2c11bd8a5acd",
+                    "leftValue": "={{ $node[\"Parse Command\"].json.action }}",
+                    "rightValue": "skip",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "skip"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        11776,
+        12064
+      ],
+      "id": "729cd2cc-e9c5-44ff-92db-5546631ffaa1",
+      "name": "Approved Or Rejected"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_GOOGLE_SHEET_ID__",
+          "mode": "list",
+          "cachedResultName": "Etsy_Synthetic_API_Data"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_SHEET_GID_DECISIONLOG__",
+          "mode": "list",
+          "cachedResultName": "DecisionLog"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "approver": "={{ $node[\"Parse Command\"].json.telegram.username || $node[\"Parse Command\"].json.telegram.user_id }}",
+            "approver_comment": "={{ $node[\"Parse Command\"].json.comment }}",
+            "rejected_at": "={{ $now.toISO() }}",
+            "row_number": "={{ $json.row_number }}",
+            "status": "rejected"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "listing_id",
+              "displayName": "listing_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "current_price",
+              "displayName": "current_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "orders_7d",
+              "displayName": "orders_7d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "revenue_7d",
+              "displayName": "revenue_7d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "stock",
+              "displayName": "stock",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "currency_code",
+              "displayName": "currency_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "listing_url",
+              "displayName": "listing_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "approver",
+              "displayName": "approver",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approver_comment",
+              "displayName": "approver_comment",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "run_skipped",
+              "displayName": "run_skipped",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "skipped_by",
+              "displayName": "skipped_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "skipped_at",
+              "displayName": "skipped_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "approved_at",
+              "displayName": "approved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "rejected_at",
+              "displayName": "rejected_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "expired_at",
+              "displayName": "expired_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "orders_prev_7d",
+              "displayName": "orders_prev_7d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "orders_28d",
+              "displayName": "orders_28d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "revenue_28d",
+              "displayName": "revenue_28d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "days_cover",
+              "displayName": "days_cover",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "suggested_action",
+              "displayName": "suggested_action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "suggested_price",
+              "displayName": "suggested_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "price_change_pct",
+              "displayName": "price_change_pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "rule_hits",
+              "displayName": "rule_hits",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "clamps_applied",
+              "displayName": "clamps_applied",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "token",
+              "displayName": "token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "token_expires_at",
+              "displayName": "token_expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "is_changed",
+              "displayName": "is_changed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "reason_text",
+              "displayName": "reason_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "short_summary",
+              "displayName": "short_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_verdict",
+              "displayName": "llm_verdict",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_confidence",
+              "displayName": "llm_confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_rationale_text",
+              "displayName": "llm_rationale_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_risks_text",
+              "displayName": "llm_risks_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "deferred",
+              "displayName": "deferred",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "deferred_at",
+              "displayName": "deferred_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        12224,
+        12096
+      ],
+      "id": "3063a84a-6f05-47d2-b04b-30129164a3cb",
+      "name": "Update Rejected",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "__REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID__",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Command\"].json.telegram.chat_id }}",
+        "text": "Rejected ❌",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        12448,
+        12096
+      ],
+      "id": "18580dc1-1b0e-420f-a4f9-721b60941e08",
+      "name": "Rejected msg",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_GOOGLE_SHEET_ID__",
+          "mode": "list",
+          "cachedResultName": "Etsy_Synthetic_API_Data"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_SHEET_GID_DECISIONLOG__",
+          "mode": "list",
+          "cachedResultName": "DecisionLog"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "approved",
+            "approver": "={{ $node[\"Parse Command\"].json.telegram.username || $node[\"Parse Command\"].json.telegram.user_id }}",
+            "approver_comment": "={{ $node[\"Parse Command\"].json.comment }}",
+            "approved_at": "={{ $now.toISO() }}",
+            "row_number": "={{ $json.row_number }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "listing_id",
+              "displayName": "listing_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "current_price",
+              "displayName": "current_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "orders_7d",
+              "displayName": "orders_7d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "revenue_7d",
+              "displayName": "revenue_7d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "stock",
+              "displayName": "stock",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "currency_code",
+              "displayName": "currency_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "listing_url",
+              "displayName": "listing_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "approver",
+              "displayName": "approver",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approver_comment",
+              "displayName": "approver_comment",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "run_skipped",
+              "displayName": "run_skipped",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "skipped_by",
+              "displayName": "skipped_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "skipped_at",
+              "displayName": "skipped_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "approved_at",
+              "displayName": "approved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rejected_at",
+              "displayName": "rejected_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "expired_at",
+              "displayName": "expired_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "orders_prev_7d",
+              "displayName": "orders_prev_7d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "orders_28d",
+              "displayName": "orders_28d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "revenue_28d",
+              "displayName": "revenue_28d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "days_cover",
+              "displayName": "days_cover",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "suggested_action",
+              "displayName": "suggested_action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "suggested_price",
+              "displayName": "suggested_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "price_change_pct",
+              "displayName": "price_change_pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "rule_hits",
+              "displayName": "rule_hits",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "clamps_applied",
+              "displayName": "clamps_applied",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "token",
+              "displayName": "token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "token_expires_at",
+              "displayName": "token_expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "is_changed",
+              "displayName": "is_changed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "reason_text",
+              "displayName": "reason_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "short_summary",
+              "displayName": "short_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_verdict",
+              "displayName": "llm_verdict",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_confidence",
+              "displayName": "llm_confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_rationale_text",
+              "displayName": "llm_rationale_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_risks_text",
+              "displayName": "llm_risks_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "deferred",
+              "displayName": "deferred",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "deferred_at",
+              "displayName": "deferred_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        12224,
+        11904
+      ],
+      "id": "c84a33f8-0807-4ba6-8f08-ea0ca1bdada1",
+      "name": "Update Approved",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "__REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID__",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Command\"].json.telegram.chat_id }}",
+        "text": "Approved ✅",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        12448,
+        11904
+      ],
+      "id": "1c9e1aa7-1261-4f96-bf0a-0e46e8c9cf9a",
+      "name": "Approved msg",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "74e08e2e-4b48-4c4f-a90d-4a7b7fa0a1ec",
+                    "leftValue": "={{$json.action}}",
+                    "rightValue": "start",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "start"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "c7f7ffd0-c236-4d60-8333-595e1eb6ae4c",
+                    "leftValue": "={{$json.action}}",
+                    "rightValue": "skip_all",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "skip_all"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "0e85369e-6a85-4770-8ec5-91a837588b75",
+                    "leftValue": "={{$json.action}}",
+                    "rightValue": "skip",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "skip"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "a4e1af45-136e-444c-bdd0-9df43ad02901",
+                    "leftValue": "={{ ['approved','rejected'].includes($json.action) }}",
+                    "rightValue": true,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "decision"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        10656,
+        11600
+      ],
+      "id": "fcf73773-f5f0-4f99-8393-605821b476d9",
+      "name": "Route Command"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_GOOGLE_SHEET_ID__",
+          "mode": "list",
+          "cachedResultName": "Etsy_Synthetic_API_Data"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_SHEET_GID_DECISIONLOG__",
+          "mode": "list",
+          "cachedResultName": "DecisionLog"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "status",
+              "lookupValue": "pending"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        11152,
+        11184
+      ],
+      "id": "68dc3ff9-fb83-4e18-b6cd-2a8b7936cd0f",
+      "name": "Read Pending DecisionLog",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "__REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID__",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Picks the next pending *changed* recommendation to review.\n// Deferral is stored in Google Sheets as `deferred_at` (blank = not deferred).\n// \"Skip all\" state is stored as `run_skipped` on rows (TRUE/FALSE).\n\nfunction isChanged(v){\n  if (v === true || v === 1) return true;\n  const s = String(v ?? '').trim().toUpperCase();\n  return s === 'TRUE' || s === '1' || s === 'YES';\n}\nfunction isTrue(v){\n  const s = String(v ?? '').trim().toUpperCase();\n  return s === 'TRUE' || s === '1' || s === 'YES';\n}\nfunction parseDate(v){\n  if (!v) return null;\n  const d = new Date(v);\n  return isNaN(d) ? null : d;\n}\nfunction pickLatestRunId(rows){\n  let best = null;\n  for (const r of rows) {\n    const run_id = String(r.run_id || '').trim();\n    if (!run_id) continue;\n    const ts = parseDate(r.timestamp || r.window_end || r.token_expires_at) || new Date(0);\n    if (!best || ts > best.ts) best = { ts, run_id };\n  }\n  return best?.run_id || '';\n}\n\n// For Start: token is run_id. For After Decision: if token isn't a run_id, we fall back later.\nconst requestedRun = String($node[\"Parse Command\"].json.token || \"\").trim();\n\nlet rows = $input.all().map(i => i.json);\n\n// pending + changed\nrows = rows.filter(r => String(r.status || '').toLowerCase() === 'pending' && isChanged(r.is_changed));\n\n// respect skip-all\nrows = rows.filter(r => !isTrue(r.run_skipped));\n\nconst chosenRun = requestedRun || pickLatestRunId(rows);\nconst inRun = rows.filter(r => String(r.run_id || '').trim() === chosenRun);\n\nif (!chosenRun || inRun.length === 0) {\n  return [{ json: { run_id: chosenRun, pending_count: 0 } }];\n}\n\n// Sort: non-deferred first, then by deferred_at asc, tie-break row_number asc\ninRun.sort((a,b) => {\n  const da = parseDate(a.deferred_at);\n  const db = parseDate(b.deferred_at);\n\n  if (!da && db) return -1;\n  if (da && !db) return 1;\n  if (da && db && da.getTime() !== db.getTime()) return da - db;\n\n  const ra = Number(a.row_number);\n  const rb = Number(b.row_number);\n  if (Number.isFinite(ra) && Number.isFinite(rb) && ra !== rb) return ra - rb;\n\n  return String(a.timestamp || \"\").localeCompare(String(b.timestamp || \"\"));\n});\n\nconst next = inRun[0];\nreturn [{ json: { ...next, run_id: chosenRun, pending_count: inRun.length } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        11376,
+        11184
+      ],
+      "id": "cce6d1f2-eb37-4e05-a47f-b43d64e26f3d",
+      "name": "Pick Next (Start)"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Command\"].json.telegram.chat_id }}",
+        "text": "No pending pricing approvals ✅ (Only listings with price changes require approval.)",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        11968,
+        11440
+      ],
+      "id": "6d64285b-2c62-40d0-8c37-4abd03ca332a",
+      "name": "No pending approvals",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Command\"].json.telegram.chat_id }}",
+        "text": "=⏭️ Skipped for now — moving to the next listing.\n(We'll come back to this one after the rest in the run.)",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        12448,
+        12288
+      ],
+      "id": "973808af-6f3d-454c-a85f-d7f5f9dc897c",
+      "name": "Skip ack",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_GOOGLE_SHEET_ID__",
+          "mode": "list",
+          "cachedResultName": "Etsy_Synthetic_API_Data"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_SHEET_GID_DECISIONLOG__",
+          "mode": "list",
+          "cachedResultName": "DecisionLog"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "status",
+              "lookupValue": "pending"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        12672,
+        12096
+      ],
+      "id": "3baf324e-8c34-4241-bbd5-efe0b44080b9",
+      "name": "Read Pending For Run",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "__REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID__",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// After an approval/rejection/skip, pick the next pending *changed* item in the SAME run.\n// Deferral is stored in Google Sheets as `deferred_at` (blank = not deferred).\n// \"Skip all\" state is stored as `run_skipped` on rows (TRUE/FALSE).\n\nfunction isChanged(v){\n  if (v === true || v === 1) return true;\n  const s = String(v ?? '').trim().toUpperCase();\n  return s === 'TRUE' || s === '1' || s === 'YES';\n}\nfunction isTrue(v){\n  const s = String(v ?? '').trim().toUpperCase();\n  return s === 'TRUE' || s === '1' || s === 'YES';\n}\nfunction parseDate(v){\n  if (!v) return null;\n  const d = new Date(v);\n  return isNaN(d) ? null : d;\n}\n\nconst runId = String($node[\"Lookup DecisionLog by token\"].json.run_id || \"\").trim();\n\nlet rows = $input.all().map(i => i.json);\n\n// pending + changed\nrows = rows.filter(r => String(r.status || '').toLowerCase() === 'pending' && isChanged(r.is_changed));\n\n// respect skip-all\nrows = rows.filter(r => !isTrue(r.run_skipped));\n\nconst inRun = rows.filter(r => String(r.run_id || '').trim() === runId);\n\nif (!runId || inRun.length === 0) {\n  return [{ json: { run_id: runId, pending_count: 0 } }];\n}\n\n// Sort: non-deferred first, then by deferred_at asc, tie-break row_number asc\ninRun.sort((a,b) => {\n  const da = parseDate(a.deferred_at);\n  const db = parseDate(b.deferred_at);\n\n  if (!da && db) return -1;\n  if (da && !db) return 1;\n  if (da && db && da.getTime() !== db.getTime()) return da - db;\n\n  const ra = Number(a.row_number);\n  const rb = Number(b.row_number);\n  if (Number.isFinite(ra) && Number.isFinite(rb) && ra !== rb) return ra - rb;\n\n  return String(a.timestamp || \"\").localeCompare(String(b.timestamp || \"\"));\n});\n\nconst next = inRun[0];\nreturn [{ json: { ...next, run_id: runId, pending_count: inRun.length } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        12896,
+        12096
+      ],
+      "id": "ea92effa-24f4-46db-909d-80f1c3f073f4",
+      "name": "Pick Next (After Decision)"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Command\"].json.telegram.chat_id }}",
+        "text": "=✅ All pricing approvals for run {{ $json.run_id }} are complete.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        13344,
+        12144
+      ],
+      "id": "ab7e4120-00a4-4103-8836-f75116bf0b62",
+      "name": "All done msg",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Skip-all without workflow static data.\n// We store skip-all state in Google Sheets by setting `run_skipped`=TRUE on rows in the run.\n// This node only decides whether we should perform the update (already_skipped=true/false).\n\nconst requestedRun = String($node[\"Parse Command\"].json.token || '').trim();\nconst who =\n  $node[\"Parse Command\"].json.telegram?.username ||\n  $node[\"Parse Command\"].json.telegram?.user_id ||\n  'unknown';\n\nfunction isTrue(v){\n  const s = String(v ?? '').trim().toUpperCase();\n  return s === 'TRUE' || s === '1' || s === 'YES';\n}\n\nfunction pickLatestRunId(rows){\n  let best = null;\n  for (const r of rows) {\n    const run_id = String(r.run_id || '').trim();\n    if (!run_id) continue;\n    const ts = new Date(r.timestamp || r.window_end || r.token_expires_at || 0);\n    if (!best || ts > best.ts) best = { ts, run_id };\n  }\n  return best?.run_id || '';\n}\n\nlet runId = requestedRun;\nconst rows = $input.all().map(i => i.json);\n\nif (!runId) runId = pickLatestRunId(rows);\n\nif (!runId) {\n  return [{ json: { run_id: '', skipped: false, already_skipped: false } }];\n}\n\n// If every pending row we can see for this run is already marked run_skipped, treat as already skipped.\n// If there are zero pending rows for this run, we also treat as already skipped (nothing to do).\nconst inRun = rows.filter(r => String(r.run_id || '').trim() === runId);\nconst anyNotSkipped = inRun.some(r => !isTrue(r.run_skipped));\nconst already = inRun.length === 0 ? true : !anyNotSkipped;\n\nreturn [{\n  json: {\n    run_id: runId,\n    skipped: true,\n    already_skipped: already,\n    skipped_at: new Date().toISOString(),\n    skipped_by: who\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        11104,
+        11616
+      ],
+      "id": "17852c2c-e3bc-4832-932c-0b953ece9f83",
+      "name": "Mark Run Skipped"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Command\"].json.telegram.chat_id }}",
+        "text": "=⏭️ Skipping all {{ $json.skipped_count }} approvals for run <code>{{$json.run_id}}</code>.\nPending rows will remain in the log.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        12224,
+        11712
+      ],
+      "id": "bd1771df-a06c-479e-bdb2-13656d6e12fd",
+      "name": "Skip all msg",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_GOOGLE_SHEET_ID__",
+          "mode": "list",
+          "cachedResultName": "Etsy_Synthetic_API_Data"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_SHEET_GID_DECISIONLOG__",
+          "mode": "list",
+          "cachedResultName": "DecisionLog"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "status",
+              "lookupValue": "pending"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        10880,
+        11616
+      ],
+      "id": "91869510-b6c8-4f55-bd82-25c6cbb94b36",
+      "name": "Read Pending DecisionLog (Skip All)",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "__REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID__",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "0d37e4b5-fab6-4130-91b5-44a19d89ad17",
+              "leftValue": "={{ $json.pending_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        11600,
+        11184
+      ],
+      "id": "cc14bee5-e319-4855-8489-3909007861cb",
+      "name": "If Pending1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "80d713dc-cb3a-4fd7-94f4-2215f7e4b18f",
+              "leftValue": "={{ $json.pending_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        13120,
+        12096
+      ],
+      "id": "70a32913-1c4f-43b2-a099-45df5d082cd3",
+      "name": "If Pending2"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Defer (SKIP) without workflow static data.\n// We store deferral in Google Sheets by writing `deferred_at` on the DecisionLog row.\n\nconst runId = String($json.run_id || '').trim();\nconst token = String($node[\"Parse Command\"].json.token || '').trim();\n\nif (!token) {\n  return [{ json: { ...$json, deferred: false, reason: 'missing token' } }];\n}\n\nreturn [{\n  json: {\n    ...$json,\n    deferred: true,\n    deferred_at: new Date().toISOString(),\n    // keep row_number for the Sheets update node\n    row_number: $json.row_number,\n    run_id: runId,\n    token\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        12000,
+        12288
+      ],
+      "id": "d1c5f0e9-99d1-47ad-9337-664923757e61",
+      "name": "Defer Skipped Item"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Command\"].json.telegram.chat_id }}",
+        "text": "=📦 <b>Etsy Pricing Review</b>\n\n<b>Run:</b> {{$json.run_id}}\n<b>Pending:</b> {{$json.pending_count}}\n\n<b>{{ String($json.title || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }}</b>\n{{$json.short_summary}}\n\n<b>Why:</b> {{ String($json.reason_text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }}\n\n<b>Orders(7d, 7-14d, 28d):</b> {{ $json.orders_7d }}, {{$json.orders_7d}}, {{ $json.orders_28d }}\n<b>Revenue(7d, 28d):</b> {{ $json.revenue_28d }} {{ $json.currency_code }}, {{ $json.revenue_7d }} {{ $json.currency_code }}\n<b>Stock:</b> {{$json.stock}}\n\n<b>Expires:</b> {{$json.token_expires_at}}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        13408,
+        11520
+      ],
+      "id": "58d29b97-2608-4122-8bb5-e54cf96db1eb",
+      "name": "Send next approval request",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "549ba0b2-48ca-45e4-9b81-fb8c832fb84a",
+              "leftValue": "={{ $json.already_skipped }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        11328,
+        11616
+      ],
+      "id": "16443e3b-bd34-4909-9b7c-1c6afbcc609c",
+      "name": "If run skipped"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Command\"].json.telegram.chat_id }}",
+        "text": "=⏭️ Run <code>{{$json.run_id}}</code> was already skipped.\nSkipped at: <code>{{$json.skipped_at}}</code>",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        11552,
+        11520
+      ],
+      "id": "5c253354-75ef-4536-b345-6883f1fd695d",
+      "name": "Already skipped msg",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_GOOGLE_SHEET_ID__",
+          "mode": "list",
+          "cachedResultName": "Etsy_Synthetic_API_Data"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_SHEET_GID_DECISIONLOG__",
+          "mode": "list",
+          "cachedResultName": "DecisionLog"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {
+            "row_number": "={{$json.row_number}}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "listing_id",
+              "displayName": "listing_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "current_price",
+              "displayName": "current_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "orders_7d",
+              "displayName": "orders_7d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "revenue_7d",
+              "displayName": "revenue_7d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "stock",
+              "displayName": "stock",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "currency_code",
+              "displayName": "currency_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "listing_url",
+              "displayName": "listing_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "approver",
+              "displayName": "approver",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "approver_comment",
+              "displayName": "approver_comment",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "run_skipped",
+              "displayName": "run_skipped",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "skipped_by",
+              "displayName": "skipped_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "skipped_at",
+              "displayName": "skipped_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "approved_at",
+              "displayName": "approved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "rejected_at",
+              "displayName": "rejected_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "expired_at",
+              "displayName": "expired_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "orders_prev_7d",
+              "displayName": "orders_prev_7d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "orders_28d",
+              "displayName": "orders_28d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "revenue_28d",
+              "displayName": "revenue_28d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "days_cover",
+              "displayName": "days_cover",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "suggested_action",
+              "displayName": "suggested_action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "suggested_price",
+              "displayName": "suggested_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "price_change_pct",
+              "displayName": "price_change_pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "rule_hits",
+              "displayName": "rule_hits",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "clamps_applied",
+              "displayName": "clamps_applied",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "token",
+              "displayName": "token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "token_expires_at",
+              "displayName": "token_expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "is_changed",
+              "displayName": "is_changed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "reason_text",
+              "displayName": "reason_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "short_summary",
+              "displayName": "short_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "llm_verdict",
+              "displayName": "llm_verdict",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "llm_confidence",
+              "displayName": "llm_confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "llm_rationale_text",
+              "displayName": "llm_rationale_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "llm_risks_text",
+              "displayName": "llm_risks_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "deferred",
+              "displayName": "deferred",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "deferred_at",
+              "displayName": "deferred_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "15b9af02-47f6-4023-a434-5b87cf2a45bb",
+      "name": "Update Deferred",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        12224,
+        12288
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "__REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID__",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_GOOGLE_SHEET_ID__",
+          "mode": "list",
+          "cachedResultName": "Etsy_Synthetic_API_Data"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_SHEET_GID_DECISIONLOG__",
+          "mode": "list",
+          "cachedResultName": "DecisionLog"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "status",
+              "lookupValue": "pending"
+            },
+            {
+              "lookupColumn": "run_id",
+              "lookupValue": "={{$node[\"Mark Run Skipped\"].json.run_id}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0c734b81-ffd2-438d-96a8-0c604c921495",
+      "name": "Read Pending For Run (Skip All)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        11552,
+        11712
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "__REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID__",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_GOOGLE_SHEET_ID__",
+          "mode": "list",
+          "cachedResultName": "Etsy_Synthetic_API_Data"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "__REPLACE_WITH_SHEET_GID_DECISIONLOG__",
+          "mode": "list",
+          "cachedResultName": "DecisionLog"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "skipped_at": "={{ $items(\"Mark Run Skipped\")[0].json.skipped_at }}",
+            "skipped_by": "={{ $items(\"Mark Run Skipped\")[0].json.skipped_by }}",
+            "run_skipped": "true"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "listing_id",
+              "displayName": "listing_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "current_price",
+              "displayName": "current_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "orders_7d",
+              "displayName": "orders_7d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "revenue_7d",
+              "displayName": "revenue_7d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "stock",
+              "displayName": "stock",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "currency_code",
+              "displayName": "currency_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "listing_url",
+              "displayName": "listing_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "approver",
+              "displayName": "approver",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "approver_comment",
+              "displayName": "approver_comment",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "run_skipped",
+              "displayName": "run_skipped",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "skipped_by",
+              "displayName": "skipped_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "skipped_at",
+              "displayName": "skipped_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "approved_at",
+              "displayName": "approved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "rejected_at",
+              "displayName": "rejected_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "expired_at",
+              "displayName": "expired_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "orders_prev_7d",
+              "displayName": "orders_prev_7d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "orders_28d",
+              "displayName": "orders_28d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "revenue_28d",
+              "displayName": "revenue_28d",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "days_cover",
+              "displayName": "days_cover",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "suggested_action",
+              "displayName": "suggested_action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "suggested_price",
+              "displayName": "suggested_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "price_change_pct",
+              "displayName": "price_change_pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "rule_hits",
+              "displayName": "rule_hits",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "clamps_applied",
+              "displayName": "clamps_applied",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "token",
+              "displayName": "token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "token_expires_at",
+              "displayName": "token_expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "is_changed",
+              "displayName": "is_changed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "reason_text",
+              "displayName": "reason_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "short_summary",
+              "displayName": "short_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_verdict",
+              "displayName": "llm_verdict",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_confidence",
+              "displayName": "llm_confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_rationale_text",
+              "displayName": "llm_rationale_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "llm_risks_text",
+              "displayName": "llm_risks_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "deferred",
+              "displayName": "deferred",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "deferred_at",
+              "displayName": "deferred_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "c0ba6085-8c59-4c5c-9576-0a6ef0899037",
+      "name": "Update Run Skipped",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        11776,
+        11712
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "__REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID__",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Collapse many updated rows into one item so we send ONE Telegram message.\nconst runId = String($node[\"Mark Run Skipped\"].json.run_id || '').trim();\nconst count = $input.all().length;\nreturn [{ json: { run_id: runId, skipped_count: count } }];"
+      },
+      "id": "83335902-f895-41fc-bfb5-b992557cf7e1",
+      "name": "Skip All Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        12000,
+        11712
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Command\"].json.telegram.chat_id }}",
+        "text": "=🤖 <b>AI Review</b>\n\n<b>Verdict:</b> {{$json.llm_verdict || 'n/a'}}\n<b>AI confidence:</b> {{$json.llm_confidence || 'n/a'}}\n\n<b>Commentary:</b>\n{{ String($json.llm_rationale_text || 'No LLM rationale logged for this item.')\n  .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')\n  .slice(0,3200)\n}}\n\n{{ $json.llm_risks_text\n  ? (\n    '\\n\\n<b>Risks / checks:</b>\\n' +\n    String($json.llm_risks_text)\n      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')\n      .slice(0,800)\n  )\n  : ''\n}}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✅ Approve",
+                    "additionalFields": {
+                      "callback_data": "=approve:{{$json.token}}"
+                    }
+                  },
+                  {
+                    "text": "❌ Reject",
+                    "additionalFields": {
+                      "callback_data": "=reject:{{$json.token}}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "⏭ Skip",
+                    "additionalFields": {
+                      "callback_data": "=skip:{{$json.token}}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "🔗 Open listing",
+                    "additionalFields": {
+                      "url": "={{$json.listing_url}}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        13424,
+        11744
+      ],
+      "id": "d92c27b9-57e8-49aa-9608-5b363dea5e1e",
+      "name": "Send LLM opinion",
+      "credentials": {
+        "telegramApi": {
+          "id": "__REPLACE_WITH_TELEGRAM_CREDENTIAL_ID__",
+          "name": "Telegram Bot API"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Parse Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Command": {
+      "main": [
+        [
+          {
+            "node": "If Callback Query",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "If Valid Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Valid Command": {
+      "main": [
+        [
+          {
+            "node": "If Authorized",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Help / Invalid command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Authorized": {
+      "main": [
+        [
+          {
+            "node": "Route Command",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup DecisionLog by token": {
+      "main": [
+        [
+          {
+            "node": "If token found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If token found": {
+      "main": [
+        [
+          {
+            "node": "If Token not expired",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Token not found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Expired": {
+      "main": [
+        [
+          {
+            "node": "Token expired or invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Token not expired": {
+      "main": [
+        [
+          {
+            "node": "If Pending",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Expired",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Pending": {
+      "main": [
+        [
+          {
+            "node": "Approved Or Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply already processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved Or Rejected": {
+      "main": [
+        [
+          {
+            "node": "Update Approved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Defer Skipped Item",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Rejected": {
+      "main": [
+        [
+          {
+            "node": "Rejected msg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Approved": {
+      "main": [
+        [
+          {
+            "node": "Approved msg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Command": {
+      "main": [
+        [
+          {
+            "node": "Read Pending DecisionLog",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Pending DecisionLog (Skip All)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lookup DecisionLog by token",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lookup DecisionLog by token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Pending DecisionLog": {
+      "main": [
+        [
+          {
+            "node": "Pick Next (Start)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rejected msg": {
+      "main": [
+        [
+          {
+            "node": "Read Pending For Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved msg": {
+      "main": [
+        [
+          {
+            "node": "Read Pending For Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Next (Start)": {
+      "main": [
+        [
+          {
+            "node": "If Pending1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip ack": {
+      "main": [
+        [
+          {
+            "node": "Read Pending For Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Pending For Run": {
+      "main": [
+        [
+          {
+            "node": "Pick Next (After Decision)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Next (After Decision)": {
+      "main": [
+        [
+          {
+            "node": "If Pending2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Run Skipped": {
+      "main": [
+        [
+          {
+            "node": "If run skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Pending DecisionLog (Skip All)": {
+      "main": [
+        [
+          {
+            "node": "Mark Run Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Pending1": {
+      "main": [
+        [
+          {
+            "node": "Send next approval request",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send LLM opinion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No pending approvals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Pending2": {
+      "main": [
+        [
+          {
+            "node": "Send next approval request",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send LLM opinion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "All done msg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Defer Skipped Item": {
+      "main": [
+        [
+          {
+            "node": "Update Deferred",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Callback Query": {
+      "main": [
+        [
+          {
+            "node": "Answer Callback Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If run skipped": {
+      "main": [
+        [
+          {
+            "node": "Already skipped msg",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Pending For Run (Skip All)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Deferred": {
+      "main": [
+        [
+          {
+            "node": "Skip ack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Pending For Run (Skip All)": {
+      "main": [
+        [
+          {
+            "node": "Update Run Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Run Skipped": {
+      "main": [
+        [
+          {
+            "node": "Skip All Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip All Summary": {
+      "main": [
+        [
+          {
+            "node": "Skip all msg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}
